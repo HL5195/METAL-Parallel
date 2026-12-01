@@ -38,6 +38,8 @@ function parseMazeText(text, { wallChar = '#', openChar = '/' } = {}) {
   const vWalls = Array.from({ length: rows - 1 }, () => new Array(cols).fill(false)); // walls between vertically adjacent cells
   let start = null;
   let end = null;
+  // A space also counts as open, so mazes drawn with ' ' for open space load too.
+  const isOpen = (ch) => ch === openChar || ch === ' ';
 
   for (let gr = 0; gr < gridRows; gr++) {
     for (let gc = 0; gc < gridCols; gc++) {
@@ -53,11 +55,11 @@ function parseMazeText(text, { wallChar = '#', openChar = '/' } = {}) {
         const col = (gc - 1) / 2;
         if (ch === 'S') start = { row, col };
         else if (ch === 'E') end = { row, col };
-        else if (ch !== openChar) throw new MazeFormatError(`bad cell char '${ch}'`);
+        else if (!isOpen(ch)) throw new MazeFormatError(`bad cell char '${ch}'`);
       } else if (cellRow !== cellCol) {
         // exactly one odd coordinate: this character is a wall segment
-        if (ch !== wallChar && ch !== openChar) throw new MazeFormatError(`bad wall char '${ch}'`);
-        const open = ch === openChar;
+        if (ch !== wallChar && !isOpen(ch)) throw new MazeFormatError(`bad wall char '${ch}'`);
+        const open = isOpen(ch);
         if (cellRow) {
           // gr is odd, gc is even -- this character sits between two
           // horizontally adjacent cells on the same maze row. gc/2-1 converts
@@ -76,6 +78,10 @@ function parseMazeText(text, { wallChar = '#', openChar = '/' } = {}) {
       // both-even positions are unused junctions, nothing to record
     }
   }
+
+  // Mazes without S/E markers default to the top-left and bottom-right cells.
+  if (!start) start = { row: 0, col: 0 };
+  if (!end) end = { row: rows - 1, col: cols - 1 };
 
   return {
     rows,
