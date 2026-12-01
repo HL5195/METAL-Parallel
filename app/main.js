@@ -320,12 +320,23 @@ function startAnimTimer(panel) {
       panel.showPath = found;
       panel.pauseBtn.disabled = true;
       drawPanel(panel);
-      panel.metricsEl.textContent =
-        `${found ? 'Path found' : 'No path'}\n` +
-        `Visited: ${order.length}\n` +
-        `Path length: ${found ? path.length : '-'}\n` +
-        `Compute time: ${elapsedMs.toFixed(2)} ms (worker)\n` +
-        `Wall time incl. thread handoff: ${panel.wallMs.toFixed(2)} ms`;
+      // Each metric gets a hover note (the data-tip attribute, shown by CSS).
+      // path holds cells including both ends, so moves = cells - 1.
+      const lines = [
+        [found ? 'Path found' : 'No path',
+          'Whether the search reached the end cell.'],
+        [`Visited: ${order.length}`,
+          'Cells the search fully processed, in order, up to the end cell (or every reachable cell if there is no path). Each cell is counted once.'],
+        [`Path length: ${found ? `${path.length - 1} steps` : '-'}`,
+          'Number of moves from start to end (up, down, left or right). Each move costs 1.'],
+        [`Compute time: ${elapsedMs.toFixed(2)} ms (worker)`,
+          'Time the algorithm took to run inside its Web Worker thread, measured once. Small runs are noisy, so treat differences under a few ms as noise.'],
+        [`Wall time incl. thread handoff: ${panel.wallMs.toFixed(2)} ms`,
+          'Time from starting the worker to getting the result back. Includes creating the thread and copying the maze in and the result out, so it is usually larger than compute time.'],
+      ];
+      panel.metricsEl.innerHTML = lines
+        .map(([text, tip]) => `<span class="tip" data-tip="${tip}">${text}</span>`)
+        .join('\n');
     }
   }, delay);
 }
