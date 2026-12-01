@@ -1,0 +1,9 @@
+{
+  "name": "metal-parallel",
+  "private": true,
+  "scripts": {
+    "start": "node app/serve.js",
+    "convert": "node converter/bin/convert.js",
+    "test": "node --test converter/test/"
+  }
+}
