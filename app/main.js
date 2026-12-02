@@ -394,3 +394,110 @@ createPanel(null, 'bfs');
 createPanel(null, 'dfs');
 createPanel(null, 'dijkstra');
 createPanel(null, 'astar');
+
+// --- Batch run: a bag of mazes across a worker pool (see scheduler.js) ---
+// This is the project's second layer of parallelism. The panels above are
+// one worker per algorithm run; this section is many (maze, algorithm)
+// tasks spread across a fixed pool of workers, under a chosen scheduling
+// policy, so a whole batch can run at once instead of one maze at a time.
+
+const ALL_ALGORITHMS = ['bfs', 'dfs', 'dijkstra', 'astar'];
+let batchMazeIds = []; // which of `mazes` came in through the batch loader, in load order
+let nextTaskId = 1;
+
+// Parses one maze and always installs it as a brand new maze slot (unlike
+// loadMazeFromText, which can replace an existing slot) -- batch loading is
+// additive, so every file picked becomes its own maze.
+function addMazeFromText(text) {
+  const maze = parseMazeText(text);
+  const graph = buildAdjacency(maze);
+  const id = String(nextMazeNumber++);
+  mazes[id] = { maze, graph };
+  return id;
+}
+
+const batchTaskModeSelect = document.getElementById('batchTaskMode');
+const batchAlgorithmWrap = document.getElementById('batchAlgorithmPickerWrap');
+batchTaskModeSelect.addEventListener('change', () => {
+  batchAlgorithmWrap.style.display = batchTaskModeSelect.value === 'oneAlgorithm' ? '' : 'none';
+});
+
+document.getElementById('batchFileInput').addEventListener('change', (e) => {
+  const files = Array.from(e.target.files);
+  if (files.length === 0) return;
+  let pending = files.length;
+  for (const file of files) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        batchMazeIds.push(addMazeFromText(reader.result));
+      } catch (err) {
+        alert(`Could not load ${file.name}: ${err.message}`);
+      }
+      pending--;
+      if (pending === 0) {
+        refreshAllMazeSelects(); // batch-loaded mazes show up in every panel's picker too
+        document.getElementById('batchMazeCount').textContent = `${batchMazeIds.length} mazes loaded`;
+      }
+    };
+    reader.readAsText(file);
+  }
+  e.target.value = ''; // allow re-picking the same files later
+});
+
+// Builds one task per maze (or per maze per algorithm, in "all four" mode)
+// from whatever's currently in batchMazeIds, in the shape scheduler.js's
+// runBatch expects.
+function buildBatchTasks() {
+  const algorithms = batchTaskModeSelect.value === 'oneAlgorithm'
+    ? [document.getElementById('batchAlgorithm').value]
+    : ALL_ALGORITHMS;
+  const tasks = [];
+  for (const mazeId of batchMazeIds) {
+    const entry = mazes[mazeId];
+    if (!entry) continue; // defensive: maze could in principle be gone by run time
+    const { maze, graph } = entry;
+    const start = graph.vertexIndexOf(maze.start.row, maze.start.col);
+    const end = graph.vertexIndexOf(maze.end.row, maze.end.col);
+    for (const algorithm of algorithms) {
+      tasks.push({
+        taskId: nextTaskId++,
+        mazeId,
+        mazeLabel: `Maze ${mazeId}`,
+        algorithm,
+        graph: { rows: graph.rows, cols: graph.cols, adjacency: graph.adjacency },
+        start,
+        end,
+      });
+    }
+  }
+  return tasks;
+}
+
+document.getElementById('runBatchBtn').addEventListener('click', () => {
+  const resultsEl = document.getElementById('batchResults');
+  const tasks = buildBatchTasks();
+  if (tasks.length === 0) {
+    resultsEl.textContent = 'No mazes loaded yet. Use "Load mazes" above first.';
+    return;
+  }
+  const policy = document.getElementById('batchPolicy').value;
+  const poolSize = Math.max(1, Number(document.getElementById('batchWorkerCount').value) || 1);
+  resultsEl.textContent = `Running ${tasks.length} tasks across ${poolSize} workers (${policy})...`;
+
+  runBatch(tasks, {
+    policy,
+    poolSize,
+    onDone: (results, pool, totalMs) => {
+      const failed = results.filter((r) => r.error);
+      const perWorkerLines = pool
+        .map((pw) => `<li>Worker ${pw.index}: ${pw.tasksRun} tasks, ${pw.busyMs.toFixed(1)} ms busy</li>`)
+        .join('');
+      resultsEl.innerHTML =
+        `<p>Total time: ${totalMs.toFixed(1)} ms for ${tasks.length} tasks. ` +
+        `Policy: ${policy}. Workers: ${poolSize}.</p>` +
+        `<ul>${perWorkerLines}</ul>` +
+        (failed.length ? `<p>${failed.length} task(s) failed: ${failed.map((f) => f.error).join('; ')}</p>` : '');
+    },
+  });
+});

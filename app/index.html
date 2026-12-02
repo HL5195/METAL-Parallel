@@ -33,7 +33,37 @@
 
   <div id="panels"></div>
 
+  <hr>
+
+  <h2>Batch run: a bag of mazes across a worker pool</h2>
+  <p>Load several mazes at once (for example, a batch Hayden generated) and run them all across a fixed pool of workers, under one of three scheduling policies. This is the project's second layer of parallelism: distributing many tasks across workers, on top of each task already running in its own worker thread.</p>
+  <div id="toolbar">
+    <label>Load mazes (.txt, pick several): <input type="file" id="batchFileInput" accept=".txt,text/plain" multiple></label>
+    <span id="batchMazeCount">0 mazes loaded</span>
+  </div>
+  <div id="toolbar">
+    <label>Tasks: <select id="batchTaskMode">
+      <option value="oneAlgorithm">One algorithm per maze</option>
+      <option value="allAlgorithms">All four algorithms per maze</option>
+    </select></label>
+    <label id="batchAlgorithmPickerWrap">Algorithm: <select id="batchAlgorithm">
+      <option value="bfs">BFS</option>
+      <option value="dfs">DFS</option>
+      <option value="dijkstra">Dijkstra</option>
+      <option value="astar">A*</option>
+    </select></label>
+    <label>Policy: <select id="batchPolicy">
+      <option value="block">Block</option>
+      <option value="cyclic">Cyclic</option>
+      <option value="bagOfTasks">Bag of Tasks</option>
+    </select></label>
+    <label>Workers: <input type="number" id="batchWorkerCount" min="1" max="16" value="4"></label>
+    <button id="runBatchBtn">Run batch</button>
+  </div>
+  <div id="batchResults"></div>
+
   <script src="maze.js"></script>
+  <script src="scheduler.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

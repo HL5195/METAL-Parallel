@@ -99,3 +99,6 @@ select, input[type="number"], input[type="file"] {
 .panel .remove { float: right; }
 .panel .runOne { margin-left: 4px; }
 .panel .pauseOne { margin-left: 4px; }
+
+#batchResults { font-family: monospace; font-size: 0.9rem; margin-top: 8px; color: #cfe8cf; }
+#batchResults ul { margin: 4px 0; padding-left: 20px; }
