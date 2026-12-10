@@ -24,7 +24,7 @@ default to the top-left and bottom-right cells, and spaces count as open space).
 Where this is going next: on top of running one algorithm per Web Worker, I'm adding a
 second layer of parallelism, running a whole bag of mazes across a fixed pool of
 workers. This lets me compare a few classic scheduling policies from class: Block
-partitioning, Cyclic partitioning, and Bag of Tasks (dynamic, self-scheduling). Since
+partitioning, Interweave partitioning, and Bag of Tasks (dynamic, self-scheduling). Since
 Hayden's mazes vary in size, a fixed static split of work (Block) can leave some workers
 idle while others are still busy, and Bag of Tasks should balance that out by handing
 each worker a new task only when it finishes its last one. This is the "double
@@ -49,7 +49,7 @@ Not finalized yet. The assignment says this needs to be agreed with my instructo
 before I submit, and that conversation hasn't happened. I'll add the actual rubric once
 we've talked.
 
-What the research component will actually cover: comparing how Block, Cyclic, and Bag
+What the research component will actually cover: comparing how Block, Interweave, and Bag
 of Tasks scheduling handle a batch of randomly-sized mazes across a pool of Web
 Workers, and measuring whether Bag of Tasks balances the load better than the two
 static policies when task sizes vary. I'll bring this description to the instructor

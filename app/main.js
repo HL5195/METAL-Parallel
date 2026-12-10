@@ -445,6 +445,28 @@ document.getElementById('batchFileInput').addEventListener('change', (e) => {
   e.target.value = ''; // allow re-picking the same files later
 });
 
+// A bag-of-mazes file is one file holding many mazes (see maze.js's
+// parseMazeBagText), from Hayden's maze-bag.c. Loading one adds all of its
+// mazes to the batch, same as picking several individual files does above.
+document.getElementById('batchBagFileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      for (const grid of parseMazeBagText(reader.result)) {
+        batchMazeIds.push(addMazeFromText(grid));
+      }
+    } catch (err) {
+      alert(`Could not load ${file.name}: ${err.message}`);
+    }
+    refreshAllMazeSelects();
+    document.getElementById('batchMazeCount').textContent = `${batchMazeIds.length} mazes loaded`;
+  };
+  reader.readAsText(file);
+  e.target.value = ''; // allow re-picking the same file later
+});
+
 // Builds one task per maze (or per maze per algorithm, in "all four" mode)
 // from whatever's currently in batchMazeIds, in the shape scheduler.js's
 // runBatch expects.

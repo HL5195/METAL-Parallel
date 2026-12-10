@@ -97,6 +97,29 @@ function parseMazeText(text, { wallChar = '#', openChar = '/' } = {}) {
   };
 }
 
+// Parses a "bag of mazes" file as produced by Hayden's maze-bag.c: one
+// header line, then repeated blocks of a blank line, a "Maze i/N" label, and
+// that maze's grid. maze-bag.c prints every grid character twice per row (so
+// the maze looks square in a terminal); this undoes that before handing each
+// maze's grid text to parseMazeText. Returns an array of grid-text strings.
+function parseMazeBagText(text) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const mazeHeaderRe = /^Maze \d+\/\d+$/;
+  const grids = [];
+  let current = null;
+  for (const line of lines) {
+    if (mazeHeaderRe.test(line)) {
+      if (current) grids.push(current);
+      current = [];
+    } else if (current !== null && line !== '') {
+      current.push(line.split('').filter((_, i) => i % 2 === 0).join(''));
+    }
+  }
+  if (current) grids.push(current);
+  if (grids.length === 0) throw new MazeFormatError('no "Maze i/N" sections found');
+  return grids.map((rows) => rows.join('\n'));
+}
+
 // Builds an adjacency list: adjacency[v] = [{ to, weight }, ...], with v
 // indexed as row*cols+col. Only the 4 cardinal moves (up/down/left/right)
 // are added, each with weight 1 -- no diagonals, so there's no need for any

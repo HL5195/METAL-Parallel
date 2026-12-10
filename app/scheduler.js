@@ -28,7 +28,7 @@ function terminatePool(pool) {
 }
 
 // Splits `tasks` into one queue per worker, according to the policy. Block
-// and Cyclic hand out fixed, separate queues up front -- each worker only
+// and Interweave hand out fixed, separate queues up front -- each worker only
 // ever sees its own list. Bag of Tasks hands every worker the *same* array
 // object: since queue.shift() mutates that one shared array, whichever
 // worker asks for a task next gets whatever is still left in it, which is
@@ -39,7 +39,7 @@ function buildQueues(tasks, policy, size) {
     const perWorker = Math.ceil(tasks.length / size);
     return Array.from({ length: size }, (_, i) => tasks.slice(i * perWorker, (i + 1) * perWorker));
   }
-  if (policy === 'cyclic') {
+  if (policy === 'interweave') {
     const queues = Array.from({ length: size }, () => []);
     tasks.forEach((task, i) => queues[i % size].push(task));
     return queues;
@@ -52,7 +52,7 @@ function buildQueues(tasks, policy, size) {
 }
 
 // Runs every task in `tasks` across a pool of `poolSize` workers under
-// `policy` ('block' | 'cyclic' | 'bagOfTasks'). Each task is
+// `policy` ('block' | 'interweave' | 'bagOfTasks'). Each task is
 // { taskId, mazeId, mazeLabel, algorithm, graph, start, end }, matching what
 // worker.js expects plus a little extra bookkeeping carried through to the
 // result. Calls onDone(results, pool) once every task has a reply, where
