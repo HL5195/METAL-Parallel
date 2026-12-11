@@ -538,6 +538,89 @@ function readBatchSpeed() {
   return raw === 'instant' ? 'instant' : Number(raw);
 }
 
+// Tracks the flow-chart animation currently playing or paused, if any, so
+// the Pause button can freeze every chip exactly where it is (mid-flight,
+// pulsing, or fading out) and pick back up later without restarting.
+// null between runs/replays, or while speed is 'instant' (nothing to pause).
+let flow = null; // { events, phases, elapsed, wallStart, timers, running }
+
+function clearFlowTimers() {
+  if (!flow) return;
+  flow.timers.forEach(clearTimeout);
+  flow.timers = [];
+}
+
+// (Re)schedules every event still pending, relative to how much virtual
+// playback time has already elapsed -- used both to start a fresh playback
+// and to resume one after a pause.
+function scheduleFlowEvents() {
+  flow.wallStart = performance.now();
+  flow.timers = flow.events.map((e) =>
+    setTimeout(() => {
+      e.run();
+      const idx = flow.events.indexOf(e);
+      if (idx !== -1) flow.events.splice(idx, 1);
+      if (flow.events.length === 0) setBatchPauseButton(false, 'Pause');
+    }, e.time - flow.elapsed)
+  );
+}
+
+// Freezes every chip's CSS animation/transition exactly where it visually is
+// right now, so pausing doesn't let anything keep gliding or pulsing.
+function freezeFlowChips() {
+  for (const [chip, info] of flow.phases) {
+    if (info.type === 'flight') {
+      chip.style.transition = 'none';
+      chip.style.left = getComputedStyle(chip).left;
+    } else if (info.type === 'pulse') {
+      chip.style.animationPlayState = 'paused';
+    } else if (info.type === 'fade') {
+      chip.style.transition = 'none';
+      chip.style.opacity = getComputedStyle(chip).opacity;
+    }
+  }
+}
+
+// Resumes each chip's animation from its frozen position, over whatever
+// playback time that phase has left.
+function thawFlowChips() {
+  for (const [chip, info] of flow.phases) {
+    if (info.type === 'flight') {
+      const remaining = Math.max(info.end - flow.elapsed, 20);
+      chip.style.transition = `left ${remaining}ms ease-in-out`;
+      chip.style.left = `${info.target}%`;
+    } else if (info.type === 'pulse') {
+      chip.style.animationPlayState = 'running';
+    } else if (info.type === 'fade') {
+      const remaining = Math.max(info.end - flow.elapsed, 20);
+      chip.style.transition = `opacity ${remaining}ms linear`;
+      chip.style.opacity = '0';
+    }
+  }
+}
+
+function setBatchPauseButton(enabled, label) {
+  const btn = document.getElementById('pauseBatchBtn');
+  btn.disabled = !enabled;
+  btn.textContent = label;
+}
+
+document.getElementById('pauseBatchBtn').addEventListener('click', () => {
+  if (!flow || flow.events.length === 0) return;
+  if (flow.running) {
+    flow.elapsed += performance.now() - flow.wallStart;
+    clearFlowTimers();
+    freezeFlowChips();
+    flow.running = false;
+    setBatchPauseButton(true, 'Resume');
+  } else {
+    thawFlowChips();
+    scheduleFlowEvents();
+    flow.running = true;
+    setBatchPauseButton(true, 'Pause');
+  }
+});
+
 // Schedules every task's numbered chip: appears at the Bag, flies to its
 // worker at its (scaled) start time, pulses there while "computing", then
 // flies to Done at its (scaled) end time and fades out. At 'instant' speed,
@@ -549,6 +632,10 @@ function playBatchFlowChart(container, results, totalMs, speed) {
   const bagCount = chart.querySelector('#flowBagCount');
   const doneCount = chart.querySelector('#flowDoneCount');
   const mazeListFor = (workerIndex) => container.querySelector(`.workerMazeList[data-worker="${workerIndex}"]`);
+
+  clearFlowTimers();
+  flow = null;
+  setBatchPauseButton(false, 'Pause');
 
   if (speed === 'instant') {
     bagCount.textContent = '0';
@@ -587,6 +674,11 @@ function playBatchFlowChart(container, results, totalMs, speed) {
     schedule.set(r, { delay, doneAt });
   }
 
+  // Flattened (not nested) so the Pause button can cancel and reschedule
+  // whatever's left without losing track of anything already fired.
+  const phases = new Map(); // chip -> what it's currently doing, for freeze/resume
+  const events = [];
+
   results.forEach((r) => {
     const { delay, doneAt } = schedule.get(r);
     const rowY = flowRowY(r.workerIndex, workerCount); // this task's lane never changes y, so it can't cross another worker's lane
@@ -599,25 +691,54 @@ function playBatchFlowChart(container, results, totalMs, speed) {
     chip.style.top = `${rowY}%`;
     chart.appendChild(chip);
 
-    setTimeout(() => {
-      bagCount.textContent = String(Number(bagCount.textContent) - 1);
-      chip.style.transition = `left ${flightMs}ms ease-in-out`;
-      chip.style.left = `${FLOW_WORKER_X}%`;
-      setTimeout(() => chip.classList.add('computing'), flightMs);
-    }, delay);
-
-    setTimeout(() => {
-      chip.classList.remove('computing');
-      chip.style.left = `${FLOW_DONE_X}%`;
-      setTimeout(() => {
+    events.push({
+      time: delay,
+      run: () => {
+        bagCount.textContent = String(Number(bagCount.textContent) - 1);
+        chip.style.transition = `left ${flightMs}ms ease-in-out`;
+        chip.style.left = `${FLOW_WORKER_X}%`;
+        phases.set(chip, { type: 'flight', target: FLOW_WORKER_X, end: delay + flightMs });
+      },
+    });
+    events.push({
+      time: delay + flightMs,
+      run: () => {
+        chip.classList.add('computing');
+        phases.set(chip, { type: 'pulse' });
+      },
+    });
+    events.push({
+      time: doneAt,
+      run: () => {
+        chip.classList.remove('computing');
+        chip.style.transition = `left ${flightMs}ms ease-in-out`;
+        chip.style.left = `${FLOW_DONE_X}%`;
+        phases.set(chip, { type: 'flight', target: FLOW_DONE_X, end: doneAt + flightMs });
+      },
+    });
+    events.push({
+      time: doneAt + flightMs,
+      run: () => {
         doneCount.textContent = String(Number(doneCount.textContent) + 1);
         chip.classList.add('arrived');
+        phases.set(chip, { type: 'fade', end: doneAt + flightMs + 320 });
         const listEl = mazeListFor(r.workerIndex);
         if (listEl) listEl.textContent = listEl.textContent ? `${listEl.textContent}, ${r.mazeId}` : String(r.mazeId);
-        setTimeout(() => chip.remove(), 320);
-      }, flightMs);
-    }, doneAt);
+      },
+    });
+    events.push({
+      time: doneAt + flightMs + 320,
+      run: () => {
+        chip.remove();
+        phases.delete(chip);
+      },
+    });
   });
+
+  events.sort((a, b) => a.time - b.time);
+  flow = { events, phases, elapsed: 0, wallStart: 0, timers: [], running: true };
+  scheduleFlowEvents();
+  setBatchPauseButton(true, 'Pause');
 }
 
 // Holds the most recent batch's results so the Replay button can re-run just
