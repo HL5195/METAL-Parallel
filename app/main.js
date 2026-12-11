@@ -503,7 +503,7 @@ function buildBatchTasks() {
 // flowing through the pipeline -- not just a chart of where they ended up.
 const ALGORITHM_LABELS = { bfs: 'BFS', dfs: 'DFS', dijkstra: 'Dijkstra', astar: 'A*' };
 const FLOW_PLAYBACK_MS = 6000; // real batches take tens of ms; stretched so it's watchable, at speed 1x
-const FLOW_FLIGHT_MS = 500; // how long one bag->worker or worker->done flight takes, at speed 1x
+const FLOW_FLIGHT_MS = 1100; // how long one bag->worker or worker->done flight takes, at speed 1x
 function renderBatchFlowChart(workerCount) {
   const lines = [];
   const workerNodes = [];
