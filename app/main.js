@@ -496,31 +496,38 @@ function buildBatchTasks() {
   return tasks;
 }
 
-// Builds a flow chart: a Bag of Mazes on the left, one box per worker in the
-// middle, and a Done pile on the right, connected by lines. playBatchFlowChart
-// then flies one numbered chip per task from the Bag to whichever worker it
-// was assigned, across those lines, so what's visible is mazes actually
-// flowing through the pipeline -- not just a chart of where they ended up.
+// Builds a flow chart: a Bag of Mazes bar on the left, one box per worker in
+// the middle, and a Done bar on the right. playBatchFlowChart then flies one
+// numbered chip per task from the Bag to whichever worker it was assigned.
+// Each worker gets its own horizontal lane (same y the whole way across), so
+// no two workers' chips ever cross paths -- that's what makes it readable
+// with several chips in flight at once.
 const ALGORITHM_LABELS = { bfs: 'BFS', dfs: 'DFS', dijkstra: 'Dijkstra', astar: 'A*' };
 const FLOW_PLAYBACK_MS = 6000; // real batches take tens of ms; stretched so it's watchable, at speed 1x
 const FLOW_FLIGHT_MS = 1100; // how long one bag->worker or worker->done flight takes, at speed 1x
+const FLOW_BAG_X = 11; // percent across the chart -- where a lane starts
+const FLOW_WORKER_X = 50; // percent across the chart -- where worker boxes sit
+const FLOW_DONE_X = 89; // percent across the chart -- where a lane ends
+function flowRowY(workerIndex, workerCount) {
+  return ((workerIndex + 0.5) / workerCount) * 100;
+}
 function renderBatchFlowChart(workerCount) {
   const lines = [];
   const workerNodes = [];
   for (let i = 0; i < workerCount; i++) {
-    const top = ((i + 0.5) / workerCount) * 100;
-    lines.push(`<line x1="6" y1="50" x2="50" y2="${top}" />`);
-    lines.push(`<line x1="50" y1="${top}" x2="94" y2="50" />`);
-    workerNodes.push(`<div class="flowNode flowWorker" style="left:50%;top:${top}%">W${i}</div>`);
+    const y = flowRowY(i, workerCount);
+    lines.push(`<line x1="${FLOW_BAG_X}" y1="${y}" x2="${FLOW_WORKER_X}" y2="${y}" />`);
+    lines.push(`<line x1="${FLOW_WORKER_X}" y1="${y}" x2="${FLOW_DONE_X}" y2="${y}" />`);
+    workerNodes.push(`<div class="flowNode flowWorker" style="left:${FLOW_WORKER_X}%;top:${y}%">W${i}</div>`);
   }
   return `<div class="flowChart" id="batchFlowChart">
       <svg class="flowLines" viewBox="0 0 100 100" preserveAspectRatio="none">${lines.join('')}</svg>
-      <div class="flowNode flowBag" style="left:6%;top:50%">Bag<br><span class="flowCount" id="flowBagCount">0</span></div>
+      <div class="flowNode flowBag">Bag<br><span class="flowCount" id="flowBagCount">0</span></div>
       ${workerNodes.join('')}
-      <div class="flowNode flowDone" style="left:94%;top:50%">Done<br><span class="flowCount" id="flowDoneCount">0</span></div>
+      <div class="flowNode flowDone">Done<br><span class="flowCount" id="flowDoneCount">0</span></div>
     </div>
     <p class="flowNote">Each numbered maze flies from the bag to the worker it's assigned to, pulses while
-    that worker solves it, then flies on to Done.</p>`;
+    that worker solves it, then flies on to Done. Each worker has its own lane, left to right.</p>`;
 }
 
 // Reads the Playback speed control. Returns either a number (1 = normal
@@ -557,36 +564,32 @@ function playBatchFlowChart(container, results, totalMs, speed) {
 
   const playbackMs = FLOW_PLAYBACK_MS / speed;
   const flightMs = FLOW_FLIGHT_MS / speed;
-  const bagEl = chart.querySelector('.flowBag');
-  const doneEl = chart.querySelector('.flowDone');
-  const workerEls = chart.querySelectorAll('.flowWorker');
+  const workerCount = chart.querySelectorAll('.flowWorker').length;
   bagCount.textContent = String(results.length);
 
   results.forEach((r) => {
     const delay = (r.startMs / totalMs) * playbackMs;
     const doneAt = Math.max((r.endMs / totalMs) * playbackMs, delay + flightMs + 20);
-    const workerEl = workerEls[r.workerIndex];
+    const rowY = flowRowY(r.workerIndex, workerCount); // this task's lane never changes y, so it can't cross another worker's lane
 
     const chip = document.createElement('div');
     chip.className = `flowChip algo-${r.algorithm}`;
     chip.textContent = r.mazeId;
     chip.title = `${r.mazeLabel} · ${ALGORITHM_LABELS[r.algorithm] || r.algorithm} · ${r.wallMs.toFixed(1)} ms`;
-    chip.style.left = bagEl.style.left;
-    chip.style.top = bagEl.style.top;
+    chip.style.left = `${FLOW_BAG_X}%`;
+    chip.style.top = `${rowY}%`;
     chart.appendChild(chip);
 
     setTimeout(() => {
       bagCount.textContent = String(Number(bagCount.textContent) - 1);
-      chip.style.transition = `left ${flightMs}ms ease-in-out, top ${flightMs}ms ease-in-out`;
-      chip.style.left = workerEl.style.left;
-      chip.style.top = workerEl.style.top;
+      chip.style.transition = `left ${flightMs}ms ease-in-out`;
+      chip.style.left = `${FLOW_WORKER_X}%`;
       setTimeout(() => chip.classList.add('computing'), flightMs);
     }, delay);
 
     setTimeout(() => {
       chip.classList.remove('computing');
-      chip.style.left = doneEl.style.left;
-      chip.style.top = doneEl.style.top;
+      chip.style.left = `${FLOW_DONE_X}%`;
       setTimeout(() => {
         doneCount.textContent = String(Number(doneCount.textContent) + 1);
         chip.classList.add('arrived');
