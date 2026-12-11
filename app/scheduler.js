@@ -79,6 +79,7 @@ function runBatch(tasks, { policy, poolSize, onDone }) {
       }
       const task = queue.shift();
       const t0 = performance.now();
+      const startMs = t0 - batchStart;
       pw.worker.onmessage = (event) => {
         const wallMs = performance.now() - t0;
         pw.tasksRun++;
@@ -87,6 +88,8 @@ function runBatch(tasks, { policy, poolSize, onDone }) {
           ...event.data,
           workerIndex: i,
           wallMs,
+          startMs,
+          endMs: startMs + wallMs,
           mazeId: task.mazeId,
           mazeLabel: task.mazeLabel,
           algorithm: task.algorithm,
