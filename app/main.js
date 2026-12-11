@@ -564,12 +564,31 @@ function playBatchFlowChart(container, results, totalMs, speed) {
 
   const playbackMs = FLOW_PLAYBACK_MS / speed;
   const flightMs = FLOW_FLIGHT_MS / speed;
+  const minComputeMs = 150 / speed; // a floor so even a near-instant task still visibly pulses
   const workerCount = chart.querySelectorAll('.flowWorker').length;
   bagCount.textContent = String(results.length);
 
+  // Real tasks on one worker never overlap -- a worker only starts its next
+  // task once the last one replies (see scheduler.js's runNext) -- but after
+  // compressing real timestamps down to playbackMs, naive proportional
+  // scaling can still land two of that worker's chips on top of each other.
+  // So each worker's own tasks are scheduled as a chain here: a task isn't
+  // sent out of the Bag at all until the previous task on that same worker
+  // has been released (left for Done) -- not just arrived safely after it.
+  const schedule = new Map(); // result -> { delay, doneAt }
+  const workerFreeAt = new Array(workerCount).fill(-Infinity);
+  for (const r of results) {
+    const naturalDelay = (r.startMs / totalMs) * playbackMs;
+    const delay = Math.max(naturalDelay, workerFreeAt[r.workerIndex]);
+    const arrival = delay + flightMs;
+    const naturalDoneAt = (r.endMs / totalMs) * playbackMs;
+    const doneAt = Math.max(naturalDoneAt, arrival + minComputeMs);
+    workerFreeAt[r.workerIndex] = doneAt;
+    schedule.set(r, { delay, doneAt });
+  }
+
   results.forEach((r) => {
-    const delay = (r.startMs / totalMs) * playbackMs;
-    const doneAt = Math.max((r.endMs / totalMs) * playbackMs, delay + flightMs + 20);
+    const { delay, doneAt } = schedule.get(r);
     const rowY = flowRowY(r.workerIndex, workerCount); // this task's lane never changes y, so it can't cross another worker's lane
 
     const chip = document.createElement('div');
