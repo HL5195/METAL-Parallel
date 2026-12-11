@@ -496,6 +496,131 @@ function buildBatchTasks() {
   return tasks;
 }
 
+// Builds a flow chart: a Bag of Mazes on the left, one box per worker in the
+// middle, and a Done pile on the right, connected by lines. playBatchFlowChart
+// then flies one numbered chip per task from the Bag to whichever worker it
+// was assigned, across those lines, so what's visible is mazes actually
+// flowing through the pipeline -- not just a chart of where they ended up.
+const ALGORITHM_LABELS = { bfs: 'BFS', dfs: 'DFS', dijkstra: 'Dijkstra', astar: 'A*' };
+const FLOW_PLAYBACK_MS = 6000; // real batches take tens of ms; stretched so it's watchable, at speed 1x
+const FLOW_FLIGHT_MS = 500; // how long one bag->worker or worker->done flight takes, at speed 1x
+function renderBatchFlowChart(workerCount) {
+  const lines = [];
+  const workerNodes = [];
+  for (let i = 0; i < workerCount; i++) {
+    const top = ((i + 0.5) / workerCount) * 100;
+    lines.push(`<line x1="6" y1="50" x2="50" y2="${top}" />`);
+    lines.push(`<line x1="50" y1="${top}" x2="94" y2="50" />`);
+    workerNodes.push(`<div class="flowNode flowWorker" style="left:50%;top:${top}%">W${i}</div>`);
+  }
+  return `<div class="flowChart" id="batchFlowChart">
+      <svg class="flowLines" viewBox="0 0 100 100" preserveAspectRatio="none">${lines.join('')}</svg>
+      <div class="flowNode flowBag" style="left:6%;top:50%">Bag<br><span class="flowCount" id="flowBagCount">0</span></div>
+      ${workerNodes.join('')}
+      <div class="flowNode flowDone" style="left:94%;top:50%">Done<br><span class="flowCount" id="flowDoneCount">0</span></div>
+    </div>
+    <p class="flowNote">Each numbered maze flies from the bag to the worker it's assigned to, pulses while
+    that worker solves it, then flies on to Done.</p>`;
+}
+
+// Reads the Playback speed control. Returns either a number (1 = normal
+// speed, 2 = twice as fast, and so on, applied to both the overall playback
+// window and each flight) or the string 'instant'.
+function readBatchSpeed() {
+  const raw = document.getElementById('batchSpeed').value;
+  return raw === 'instant' ? 'instant' : Number(raw);
+}
+
+// Schedules every task's numbered chip: appears at the Bag, flies to its
+// worker at its (scaled) start time, pulses there while "computing", then
+// flies to Done at its (scaled) end time and fades out. At 'instant' speed,
+// skips the animation entirely and jumps straight to the finished counts.
+// Must run after the HTML from renderBatchFlowChart is actually in the DOM,
+// since it reads node positions and needs transitions to fire.
+function playBatchFlowChart(container, results, totalMs, speed) {
+  const chart = container.querySelector('#batchFlowChart');
+  const bagCount = chart.querySelector('#flowBagCount');
+  const doneCount = chart.querySelector('#flowDoneCount');
+  const mazeListFor = (workerIndex) => container.querySelector(`.workerMazeList[data-worker="${workerIndex}"]`);
+
+  if (speed === 'instant') {
+    bagCount.textContent = '0';
+    doneCount.textContent = String(results.length);
+    const byWorker = {};
+    for (const r of results) (byWorker[r.workerIndex] ||= []).push(r.mazeId);
+    for (const [workerIndex, mazeIds] of Object.entries(byWorker)) {
+      const listEl = mazeListFor(workerIndex);
+      if (listEl) listEl.textContent = mazeIds.join(', ');
+    }
+    return;
+  }
+
+  const playbackMs = FLOW_PLAYBACK_MS / speed;
+  const flightMs = FLOW_FLIGHT_MS / speed;
+  const bagEl = chart.querySelector('.flowBag');
+  const doneEl = chart.querySelector('.flowDone');
+  const workerEls = chart.querySelectorAll('.flowWorker');
+  bagCount.textContent = String(results.length);
+
+  results.forEach((r) => {
+    const delay = (r.startMs / totalMs) * playbackMs;
+    const doneAt = Math.max((r.endMs / totalMs) * playbackMs, delay + flightMs + 20);
+    const workerEl = workerEls[r.workerIndex];
+
+    const chip = document.createElement('div');
+    chip.className = `flowChip algo-${r.algorithm}`;
+    chip.textContent = r.mazeId;
+    chip.title = `${r.mazeLabel} · ${ALGORITHM_LABELS[r.algorithm] || r.algorithm} · ${r.wallMs.toFixed(1)} ms`;
+    chip.style.left = bagEl.style.left;
+    chip.style.top = bagEl.style.top;
+    chart.appendChild(chip);
+
+    setTimeout(() => {
+      bagCount.textContent = String(Number(bagCount.textContent) - 1);
+      chip.style.transition = `left ${flightMs}ms ease-in-out, top ${flightMs}ms ease-in-out`;
+      chip.style.left = workerEl.style.left;
+      chip.style.top = workerEl.style.top;
+      setTimeout(() => chip.classList.add('computing'), flightMs);
+    }, delay);
+
+    setTimeout(() => {
+      chip.classList.remove('computing');
+      chip.style.left = doneEl.style.left;
+      chip.style.top = doneEl.style.top;
+      setTimeout(() => {
+        doneCount.textContent = String(Number(doneCount.textContent) + 1);
+        chip.classList.add('arrived');
+        const listEl = mazeListFor(r.workerIndex);
+        if (listEl) listEl.textContent = listEl.textContent ? `${listEl.textContent}, ${r.mazeId}` : String(r.mazeId);
+        setTimeout(() => chip.remove(), 320);
+      }, flightMs);
+    }, doneAt);
+  });
+}
+
+// Holds the most recent batch's results so the Replay button can re-run just
+// the flow-chart animation (at whatever speed is currently selected) without
+// re-solving every maze.
+let lastBatch = null; // { results, workerCount, totalMs, tasks, policy, poolSize }
+
+function renderBatchOutcome(resultsEl, results, pool, totalMs, tasks, policy, poolSize) {
+  const failed = results.filter((r) => r.error);
+  // The "Mazes:" span starts empty and is filled in one id at a time by
+  // playBatchFlowChart, in step with each chip actually arriving at Done --
+  // so this list reads out in sync with the animation instead of all at once.
+  const perWorkerLines = pool
+    .map((pw) => `<li>Worker ${pw.index}: ${pw.tasksRun} tasks, ${pw.busyMs.toFixed(1)} ms busy. ` +
+      `Mazes: <span class="workerMazeList" data-worker="${pw.index}"></span></li>`)
+    .join('');
+  resultsEl.innerHTML =
+    `<p>Total time: ${totalMs.toFixed(1)} ms for ${tasks.length} tasks. ` +
+    `Policy: ${policy}. Workers: ${poolSize}.</p>` +
+    `<ul>${perWorkerLines}</ul>` +
+    renderBatchFlowChart(pool.length) +
+    (failed.length ? `<p>${failed.length} task(s) failed: ${failed.map((f) => f.error).join('; ')}</p>` : '');
+  playBatchFlowChart(resultsEl, results, totalMs, readBatchSpeed());
+}
+
 document.getElementById('runBatchBtn').addEventListener('click', () => {
   const resultsEl = document.getElementById('batchResults');
   const tasks = buildBatchTasks();
@@ -511,15 +636,21 @@ document.getElementById('runBatchBtn').addEventListener('click', () => {
     policy,
     poolSize,
     onDone: (results, pool, totalMs) => {
-      const failed = results.filter((r) => r.error);
-      const perWorkerLines = pool
-        .map((pw) => `<li>Worker ${pw.index}: ${pw.tasksRun} tasks, ${pw.busyMs.toFixed(1)} ms busy</li>`)
-        .join('');
-      resultsEl.innerHTML =
-        `<p>Total time: ${totalMs.toFixed(1)} ms for ${tasks.length} tasks. ` +
-        `Policy: ${policy}. Workers: ${poolSize}.</p>` +
-        `<ul>${perWorkerLines}</ul>` +
-        (failed.length ? `<p>${failed.length} task(s) failed: ${failed.map((f) => f.error).join('; ')}</p>` : '');
+      lastBatch = { results, workerCount: pool.length, totalMs, tasks, policy, poolSize };
+      document.getElementById('replayBatchBtn').disabled = false;
+      renderBatchOutcome(resultsEl, results, pool, totalMs, tasks, policy, poolSize);
     },
   });
+});
+
+document.getElementById('replayBatchBtn').addEventListener('click', () => {
+  if (!lastBatch) return;
+  const resultsEl = document.getElementById('batchResults');
+  const { results, workerCount, totalMs, tasks, policy, poolSize } = lastBatch;
+  const pool = Array.from({ length: workerCount }, (_, i) => ({
+    index: i,
+    tasksRun: results.filter((r) => r.workerIndex === i).length,
+    busyMs: results.filter((r) => r.workerIndex === i).reduce((sum, r) => sum + r.wallMs, 0),
+  }));
+  renderBatchOutcome(resultsEl, results, pool, totalMs, tasks, policy, poolSize);
 });
