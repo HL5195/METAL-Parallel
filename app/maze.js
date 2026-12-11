@@ -104,7 +104,7 @@ function parseMazeText(text, { wallChar = '#', openChar = '/' } = {}) {
 // maze's grid text to parseMazeText. Returns an array of grid-text strings.
 function parseMazeBagText(text) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const mazeHeaderRe = /^Maze \d+\/\d+$/;
+  const mazeHeaderRe = /^Maze \d+\/\d+\b/;
   const grids = [];
   let current = null;
   for (const line of lines) {
