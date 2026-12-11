@@ -60,6 +60,15 @@
     </select></label>
     <label>Workers: <input type="number" id="batchWorkerCount" min="1" max="16" value="4"></label>
     <button id="runBatchBtn">Run batch</button>
+    <label>Playback: <select id="batchSpeed">
+      <option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option>
+      <option value="2">2x</option>
+      <option value="4">4x</option>
+      <option value="8">8x</option>
+      <option value="instant">Instant</option>
+    </select></label>
+    <button id="replayBatchBtn" disabled>Replay</button>
   </div>
   <div id="batchResults"></div>
 
