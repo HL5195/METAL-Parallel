@@ -154,6 +154,7 @@ select, input[type="number"], input[type="file"] {
 .flowChip.algo-dfs { background: #ffb36f; }
 .flowChip.algo-dijkstra { background: #9fdf6f; }
 .flowChip.algo-astar { background: #df6fdf; }
+.flowChip.algo-astar-manhattan { background: #6fdfd0; }
 @keyframes flowPulse {
   0%, 100% { transform: translate(-50%, -50%) scale(1); }
   50% { transform: translate(-50%, -50%) scale(1.6); }

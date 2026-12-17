@@ -19,7 +19,12 @@ const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
 // Serves ROOT's files as-is; defaults '/' to index.html and blocks any path
 // that would resolve outside ROOT.
 http.createServer((req, res) => {
-  let reqPath = decodeURIComponent(req.url.split('?')[0]);
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent(req.url.split('?')[0]);
+  } catch (err) {
+    res.writeHead(400); res.end('Bad request'); return; // malformed %-encoding, e.g. %E0%A4%A
+  }
   if (reqPath === '/') reqPath = '/index.html';
   const filePath = path.join(ROOT, reqPath);
   if (!filePath.startsWith(ROOT)) { res.writeHead(403); res.end(); return; } // path traversal guard

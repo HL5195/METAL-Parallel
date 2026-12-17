@@ -190,6 +190,7 @@ function createPanel(mazeKey, algorithm) {
         <option value="dfs">DFS</option>
         <option value="dijkstra">Dijkstra</option>
         <option value="astar">A*</option>
+        <option value="astar-manhattan">A* (Manhattan)</option>
       </select>
     </label>
     <button class="runOne">Run</button>
@@ -401,7 +402,7 @@ createPanel(null, 'astar');
 // tasks spread across a fixed pool of workers, under a chosen scheduling
 // policy, so a whole batch can run at once instead of one maze at a time.
 
-const ALL_ALGORITHMS = ['bfs', 'dfs', 'dijkstra', 'astar'];
+const ALL_ALGORITHMS = ['bfs', 'dfs', 'dijkstra', 'astar-manhattan'];
 let batchMazeIds = []; // which of `mazes` came in through the batch loader, in load order
 let nextTaskId = 1;
 
@@ -502,7 +503,7 @@ function buildBatchTasks() {
 // Each worker gets its own horizontal lane (same y the whole way across), so
 // no two workers' chips ever cross paths -- that's what makes it readable
 // with several chips in flight at once.
-const ALGORITHM_LABELS = { bfs: 'BFS', dfs: 'DFS', dijkstra: 'Dijkstra', astar: 'A*' };
+const ALGORITHM_LABELS = { bfs: 'BFS', dfs: 'DFS', dijkstra: 'Dijkstra', astar: 'A*', 'astar-manhattan': 'A* (Manhattan)' };
 const FLOW_PLAYBACK_MS = 6000; // real batches take tens of ms; stretched so it's watchable, at speed 1x
 const FLOW_FLIGHT_MS = 1100; // how long one bag->worker or worker->done flight takes, at speed 1x
 const FLOW_BAG_X = 11; // percent across the chart -- where a lane starts
